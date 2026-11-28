@@ -1,0 +1,21 @@
+name: Release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./update-virt-manager.sh
+      - run: |
+          image=$(ls virt-manager-*-x86_64.AppImage | head -1)
+          tag=${image#virt-manager-}
+          tag=v${tag%-x86_64.AppImage}
+          gh release upload "$tag" "$image" --clobber
+          gh release edit "$tag" --draft=false
+        env:
+          GH_TOKEN: ${{ github.token }}
