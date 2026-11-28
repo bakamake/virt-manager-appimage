@@ -23,6 +23,19 @@ cd "$work"
 config="$work/AppDir/config/Run.rcfg"
 grep -q '^RIM_BIND=' "$config"
 sed -i 's|^RIM_BIND=.*|RIM_BIND="/usr/share/locale:/usr/share/locale,/usr/lib/locale:/usr/lib/locale,/run/libvirt:/run/libvirt,/usr/libexec/spice-client-glib-usb-acl-helper:/usr/lib/spice-client-glib-usb-acl-helper"|' "$config"
+python3 - "$work/AppDir/Run.sh" <<'PY'
+from pathlib import Path
+import sys
+
+script = Path(sys.argv[1])
+original = b'''RIM_ENVS="$(tr ' ' ','<<<"${!RIM_@}")"'''
+replacement = b'''RIM_ENVS="$(tr ' ' '\\n' <<<"${!RIM_@}" | grep -vx RIM_BIND | paste -sd, -)"'''
+content = script.read_bytes()
+if content.count(original) != 1:
+    raise ValueError('Run.sh environment filter changed')
+script.write_bytes(content.replace(original, replacement))
+PY
+bash -n "$work/AppDir/Run.sh"
 APPDIR="$work/AppDir" OUTPATH="$work" OUTNAME="virt-manager-${version}-x86_64.AppImage" ./quick-sharun --make-appimage
 image="virt-manager-${version}-x86_64.AppImage"
 mv -- "$work/$image" "$output_dir/$image"
