@@ -8,15 +8,26 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: ./update-virt-manager.sh
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y distrobox podman uidmap
+          distrobox create -n archbox -i archlinux:latest --yes
+      - run: |
+          git clone https://github.com/pkgforge-dev/Anylinux-AppImages ../Anylinux-AppImages
+          ./build-virt-manager.sh
       - run: |
           image=$(ls virt-manager-*-x86_64.AppImage | head -1)
           tag=${image#virt-manager-}
           tag=v${tag%-x86_64.AppImage}
-          gh release create "$tag" "$image" --title "$tag"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$image" --clobber
+          else
+            gh release create "$tag" "$image" --title "$tag"
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
