@@ -62,8 +62,8 @@ sudo -n meson install -C "$work/build"
 sudo -n glib-compile-schemas /usr/share/glib-2.0/schemas
 
 version=$(meson introspect "$work/build" --projectinfo | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
-# packaging revision after the old host-python tarball 5.1.0-5
-version="${version}-6"
+# packaging revision 7: do not bundle Arch libvirt client library
+version="${version}-7"
 
 /usr/bin/virt-manager --version
 python3 - <<'PY'
@@ -142,6 +142,18 @@ for p in \
 done
 
 "$work/quick-sharun" /usr/bin/virt-manager "${extra_paths[@]}"
+
+# Arch libvirt looks for /usr/bin/virtqemud. Ubuntu session daemon is /usr/sbin/libvirtd.
+# Drop the bundled client library so the bundled Python bindings load the host libvirt.so.0.
+# Keep libvirt-glib and the Python libvirt module; they do not embed the daemon path.
+rm -f "$APPDIR"/lib/libvirt.so "$APPDIR"/lib/libvirt.so.* \
+	"$APPDIR"/lib/libvirt-qemu.so "$APPDIR"/lib/libvirt-qemu.so.* \
+	"$APPDIR"/lib/libvirt-lxc.so "$APPDIR"/lib/libvirt-lxc.so.*
+if find "$APPDIR" \( -name "libvirt.so*" -o -name "libvirt-qemu.so*" -o -name "libvirt-lxc.so*" \) | grep -q .; then
+	echo "bundled libvirt client library is still present" >&2
+	find "$APPDIR" \( -name "libvirt.so*" -o -name "libvirt-qemu.so*" -o -name "libvirt-lxc.so*" \) >&2
+	exit 1
+fi
 "$work/quick-sharun" --make-appimage
 test -s "$OUTPATH/$OUTNAME"
 
