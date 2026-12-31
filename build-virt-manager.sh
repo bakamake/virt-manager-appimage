@@ -62,8 +62,8 @@ sudo -n meson install -C "$work/build"
 sudo -n glib-compile-schemas /usr/share/glib-2.0/schemas
 
 version=$(meson introspect "$work/build" --projectinfo | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
-# packaging revision 7: do not bundle Arch libvirt client library
-version="${version}-7"
+# packaging revision 8: add missing DT_SONAME symlinks (e.g. libgtksourceview-4.so.0)
+version="${version}-8"
 
 /usr/bin/virt-manager --version
 python3 - <<'PY'
@@ -154,6 +154,43 @@ if find "$APPDIR" \( -name "libvirt.so*" -o -name "libvirt-qemu.so*" -o -name "l
 	find "$APPDIR" \( -name "libvirt.so*" -o -name "libvirt-qemu.so*" -o -name "libvirt-lxc.so*" \) >&2
 	exit 1
 fi
+
+# Libraries passed to quick-sharun by their unversioned devel name (e.g.
+# /usr/lib/libgtksourceview-4.so) are stored as the real file plus that devel
+# symlink, but the DT_SONAME symlink is not created. GObject introspection
+# dlopens the SONAME recorded in the typelib (GtkSource-4 -> libgtksourceview-4.so.0),
+# so add every missing SONAME symlink in AppDir/lib. Only AppDir/lib itself:
+# lib/sharun-preload/*-fwd.so intentionally carry GL SONAMEs and must not be linked.
+python3 - "$APPDIR/lib" <<'PY'
+import os, subprocess, sys
+libdir = sys.argv[1]
+added = 0
+for name in sorted(os.listdir(libdir)):
+    path = os.path.join(libdir, name)
+    if os.path.islink(path) or not os.path.isfile(path):
+        continue
+    with open(path, "rb") as f:
+        if f.read(4) != b"\x7fELF":
+            continue
+    soname = ""
+    out = subprocess.run(["readelf", "-d", path], capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        if "(SONAME)" in line and "[" in line:
+            soname = line.split("[", 1)[1].rsplit("]", 1)[0]
+            break
+    if not soname or soname == name or "/" in soname:
+        continue
+    link = os.path.join(libdir, soname)
+    if os.path.lexists(link):
+        continue
+    os.symlink(name, link)
+    added += 1
+    print(f"added SONAME symlink {soname} -> {name}")
+print(f"SONAME symlinks added: {added}")
+if not os.path.exists(os.path.join(libdir, "libgtksourceview-4.so.0")):
+    sys.exit("libgtksourceview-4.so.0 is still missing")
+PY
+
 "$work/quick-sharun" --make-appimage
 test -s "$OUTPATH/$OUTNAME"
 
